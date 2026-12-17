@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Pi Session Browser</title>
+<title>SessionBox</title>
 <style>
 :root {
   --bg: #0f1115;
@@ -36,7 +36,7 @@ body {
 .sidebar-header { padding: 14px 14px 8px; }
 .sidebar-header h1 { margin: 0; font-size: 17px; }
 .sidebar-header h1 .dot { color: var(--accent); }
-#stats { color: var(--text-dim); font-size: 12px; margin-top: 4px; }
+#stats { color: var(--text-dim); font-size: 12px; margin-top: 4px; line-height: 1.8; }
 .filters { padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--border); }
 .filters select, .filters input {
   background: var(--bg3); border: 1px solid var(--border); color: var(--text);
@@ -116,6 +116,9 @@ button.primary { background: var(--accent-dim); border-color: var(--accent); }
 #session-header .actions { margin-top: 8px; display: flex; gap: 8px; }
 
 #entries { padding: 16px 20px 60px; max-width: 1100px; }
+/* 注：不在 .entry 上用 content-visibility:auto——屏外内容布局被跳过
+   后，往返滚动时每个条目需重新布局（主线程同步开销），真实浏览器
+   里滚动反而卡顿；会话规模不大时全量布局 + 分批渲染更顺畅 */
 .entry { margin-bottom: 14px; }
 
 .msg { border-radius: 8px; padding: 10px 14px; }
@@ -139,6 +142,33 @@ button.primary { background: var(--accent-dim); border-color: var(--accent); }
 .msg-body code { background: rgba(255,255,255,.08); border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, monospace; font-size: 12.5px; }
 .msg-body pre { background: #0d1015; border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; }
 .msg-body pre code { background: none; padding: 0; }
+
+/* markdown 渲染（块级元素，不用 pre-wrap） */
+.msg-body.md { white-space: normal; }
+.msg-body.md p { margin: 0 0 8px; }
+.msg-body.md p:last-child { margin-bottom: 0; }
+.msg-body.md h1, .msg-body.md h2, .msg-body.md h3,
+.msg-body.md h4, .msg-body.md h5, .msg-body.md h6 { margin: 12px 0 6px; line-height: 1.3; }
+.msg-body.md h1 { font-size: 1.3em; } .msg-body.md h2 { font-size: 1.2em; }
+.msg-body.md h3 { font-size: 1.1em; }
+.msg-body.md ul, .msg-body.md ol { margin: 6px 0; padding-left: 24px; }
+.msg-body.md li { margin: 2px 0; }
+.msg-body.md li::marker { color: var(--text-dim); }
+.msg-body.md blockquote {
+  margin: 8px 0; padding: 4px 12px; border-left: 3px solid var(--accent-dim);
+  color: var(--text-dim); background: rgba(255,255,255,.03); border-radius: 0 6px 6px 0;
+}
+.msg-body.md blockquote p:last-child { margin-bottom: 0; }
+.msg-body.md table { border-collapse: collapse; margin: 8px 0; max-width: 100%; display: block; overflow-x: auto; }
+.msg-body.md th, .msg-body.md td { border: 1px solid var(--border); padding: 4px 10px; font-size: 13px; }
+.msg-body.md th { background: var(--bg3); font-weight: 600; }
+.msg-body.md tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+.msg-body.md hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+.msg-body.md a { color: var(--accent); text-decoration: none; }
+.msg-body.md a:hover { text-decoration: underline; }
+.msg-body.md del { color: var(--text-dim); }
+.msg-body.md .task-item { list-style: none; margin-left: -18px; }
+.msg-body.md img { max-width: 100%; }
 
 details.block { margin: 8px 0; border: 1px solid var(--border); border-radius: 6px; background: rgba(0,0,0,.15); }
 details.block summary {
@@ -168,6 +198,19 @@ details.system-msg summary { color: var(--text-dim); }
 .badge-entry.branch .tag { color: var(--purple); }
 .badge-entry.model .tag { color: var(--accent); }
 
+.src-badge {
+  display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 4px;
+  font-weight: 600; letter-spacing: .3px; vertical-align: middle;
+}
+.src-badge.src-pi { background: #24344f; color: var(--accent); }
+.src-badge.src-antigravity-cli { background: #2d2440; color: var(--purple); }
+.src-badge.src-antigravity-ide { background: #14332a; color: var(--green); }
+.src-badge.src-claude-code { background: #3d2317; color: #e08a5a; }
+.src-badge.src-codex { background: #3a2a12; color: #d9a03f; }
+.src-badge.src-opencode { background: #10333a; color: #3fc4d9; }
+.src-badge.src-hermes { background: #3a1430; color: #e05fa0; }
+.cwd-header .cwd-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
+
 .summary-card {
   background: #241f14; border: 1px solid #4a3d22; border-radius: 8px; padding: 10px 14px;
 }
@@ -184,10 +227,23 @@ details.system-msg summary { color: var(--text-dim); }
 <div id="app">
   <aside id="sidebar">
     <div class="sidebar-header">
-      <h1><span class="dot">●</span> Pi Sessions</h1>
-      <div id="stats">加载中…</div>
+      <h1><span class="dot">●</span> SessionBox</h1>
+      <div id="stats">
+        <div id="stats-dirs">加载中…</div>
+        <div id="stats-sessions"></div>
+      </div>
     </div>
     <div class="filters">
+      <select id="filter-source">
+        <option value="">全部来源</option>
+        <option value="pi">Pi</option>
+        <option value="antigravity-cli">Antigravity CLI</option>
+        <option value="antigravity-ide">Antigravity IDE</option>
+        <option value="claude-code">Claude Code</option>
+        <option value="codex">Codex</option>
+        <option value="opencode">OpenCode</option>
+        <option value="hermes">Hermes</option>
+      </select>
       <select id="filter-cwd"><option value="">全部工作目录</option></select>
       <div class="date-row">
         <input type="date" id="filter-since" title="起始时间（含）">
@@ -229,6 +285,11 @@ details.system-msg summary { color: var(--text-dim); }
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+const SOURCE_LABELS = { pi: "pi", "antigravity-cli": "agy-cli", "antigravity-ide": "agy-ide",
+  "claude-code": "claude", codex: "codex", opencode: "opencode", hermes: "hermes" };
+// 访问令牌：serve 启动时随机生成并打印；局域网远程访问时从 URL 的 ?token= 读取。
+// 所有 API 请求通过 X-Auth-Token 头携带，配合服务端校验。
+const ACCESS_TOKEN = new URLSearchParams(location.search).get("token") || "";
 const state = {
   sessions: [],
   selectedRel: null,
@@ -244,13 +305,13 @@ function esc(s) {
 function fmtTime(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
-  if (isNaN(d)) return iso;
+  if (isNaN(d)) return esc(iso); // 解析失败时原样展示，但必须转义（防会话数据注入 HTML）
   return d.toLocaleString("zh-CN", { hour12: false });
 }
 function fmtShort(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
-  if (isNaN(d)) return iso;
+  if (isNaN(d)) return esc(iso); // 同 fmtTime：兜底展示需转义
   return d.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 function fmtTokens(n) {
@@ -272,18 +333,158 @@ function extractText(content) {
   }
   return String(content);
 }
-// 极简 markdown：代码块、行内代码、粗体、标题、列表
-function renderMarkdown(text) {
-  let s = esc(text);
-  s = s.replace(/```([\w+-]*)\n([\s\S]*?)```/g, (m, lang, code) => `<pre><code>${code}</code></pre>`);
-  s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-  s = s.replace(/^#### (.*)$/gm, "<h4>$1</h4>");
-  s = s.replace(/^### (.*)$/gm, "<h3>$1</h3>");
-  s = s.replace(/^## (.*)$/gm, "<h2>$1</h2>");
-  s = s.replace(/^[-*] (.*)$/gm, "• $1");
+// __MD_START__ 零依赖 markdown 渲染：标题/代码块/表格/列表(嵌套)/引用/
+// 任务列表/分隔线/链接/粗斜体/行内代码/自动链接。输入先整体转义再处理。
+function mdSafeHref(url) {
+  return /^(https?:\/\/|mailto:|#|\/|\.\/)/i.test(url) ? url : "#";
+}
+function mdInline(t) {
+  let s = esc(t);
+  // 1) 行内代码先抽出，避免内部被其它规则改写
+  const spans = [];
+  s = s.replace(/`([^`]+)`/g, (m, c) => { spans.push(`<code>${c}</code>`); return `\u0000${spans.length - 1}\u0000`; });
+  // 2) 图片 → 链接（不内嵌图片，避免外链跟踪）
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g,
+    (m, alt, url) => `<a href="${mdSafeHref(url)}" target="_blank" rel="noopener">${esc(alt || url)}</a>`);
+  // 3) 链接
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g,
+    (m, txt, url) => `<a href="${mdSafeHref(url)}" target="_blank" rel="noopener">${txt}</a>`);
+  // 4) 裸 URL 自动链接（URL 体限 ASCII 可打印字符，避免吞掉紧随的中文；避开已生成的 href/text）
+  s = s.replace(/(?<![\w"'=>\]>])(https?:\/\/[\x21-\x7E]+?)(?=[\x00-\x20\x7F-\uFFFF]|$)/g, (m, url) => {
+    const tail = url.match(/[.,;:!?)\]}'"]+$/);
+    const clean = url.replace(/[.,;:!?)\]}'"]+$/, "");
+    return `<a href="${clean}" target="_blank" rel="noopener">${clean}</a>${tail ? tail[0] : ""}`;
+  });
+  // 5) 粗体 / 删除线 / 斜体
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+  s = s.replace(/(^|[^\w_])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
+  // 6) 还原行内代码
+  s = s.replace(/\u0000(\d+)\u0000/g, (m, n) => spans[+n]);
   return s;
 }
+function mdListItem(text, sub = "") {
+  // 任务列表 - [ ] / - [x]
+  const lines = text.split("\n");
+  const m = lines[0].match(/^\[([ xX])\]\s*(.*)$/);
+  const rest = lines.length > 1 ? "<br>" + lines.slice(1).map(mdInline).join("<br>") : "";
+  if (m) {
+    const box = m[1] === " " ? "☐" : "☑";
+    return `<li class="task-item">${box} ${mdInline(m[2])}${rest}${sub}</li>`;
+  }
+  return `<li>${lines.map(mdInline).join("<br>")}${sub}</li>`;
+}
+function mdBuildList(items) {
+  // 递归解析：[html, 下一个位置]；同 indent 同类型的连续项合并，更深缩进嵌套进上一个 li
+  function parse(pos, indent) {
+    const ordered = items[pos].ordered;
+    let html = ordered ? "<ol>" : "<ul>";
+    let i = pos;
+    while (i < items.length && items[i].indent === indent && items[i].ordered === ordered) {
+      const text = items[i].text;
+      i++;
+      let sub = "";
+      while (i < items.length && items[i].indent > indent) {
+        const [subHtml, ni] = parse(i, items[i].indent);
+        sub += subHtml;
+        i = ni;
+      }
+      html += mdListItem(text, sub);
+    }
+    return [html + (ordered ? "</ol>" : "</ul>"), i];
+  }
+  let html = "", pos = 0;
+  while (pos < items.length) {
+    const [h, np] = parse(pos, items[pos].indent);
+    html += h;
+    pos = np;
+  }
+  return html;
+}
+function mdIsBlockStart(line) {
+  return /^\s*```/.test(line) || /^#{1,6}\s/.test(line) || /^\s*(---+|\*\*\*+|___+)\s*$/.test(line)
+    || /^\s*>/.test(line) || /^(\s*)([-*+]|\d+[.)])\s+/.test(line);
+}
+function renderMarkdown(text) {
+  const lines = String(text ?? "").split("\n");
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+    if (!line.trim()) { i++; continue; }
+    // 围栏代码块
+    if ((m = line.match(/^\s*```(\S*)\s*$/))) {
+      const lang = m[1], buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;
+      out.push(`<pre><code${lang ? ` class="language-${esc(lang)}"` : ""}>${esc(buf.join("\n"))}</code></pre>`);
+      continue;
+    }
+    // 标题
+    if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
+      const lv = m[1].length;
+      out.push(`<h${lv}>${mdInline(m[2])}</h${lv}>`);
+      i++; continue;
+    }
+    // 分隔线
+    if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) { out.push("<hr>"); i++; continue; }
+    // 引用块（递归渲染内部）
+    if (/^\s*>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, "")); i++; }
+      out.push(`<blockquote>${renderMarkdown(buf.join("\n"))}</blockquote>`);
+      continue;
+    }
+    // 表格：当前行含 | 且下一行是分隔行（GFM 允许单横线与 :-: 对齐标记）
+    if (line.includes("|") && i + 1 < lines.length
+        && /^\s*\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)*\s*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("|")) {
+      const parseRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const header = parseRow(line);
+      const sepCells = parseRow(lines[i + 1]);
+      const aligns = header.map((_, idx) => {
+        const c = sepCells[idx] || "";
+        return c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : "";
+      });
+      const style = (idx) => aligns[idx] ? ` style="text-align:${aligns[idx]}"` : "";
+      i += 2;
+      let html = "<table><thead><tr>";
+      for (let c = 0; c < header.length; c++) html += `<th${style(c)}>${mdInline(header[c])}</th>`;
+      html += "</tr></thead><tbody>";
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        const row = parseRow(lines[i]);
+        html += "<tr>";
+        for (let c = 0; c < header.length; c++) html += `<td${style(c)}>${mdInline(row[c] || "")}</td>`;
+        html += "</tr>";
+        i++;
+      }
+      out.push(html + "</tbody></table>");
+      continue;
+    }
+    // 列表（含嵌套、任务列表）
+    if (/^(\s*)([-*+]|\d+[.)])\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length) {
+        const lm = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (lm) { items.push({ indent: lm[1].length, ordered: /\d/.test(lm[2]), text: lm[3] }); i++; }
+        else if (items.length && /^\s+\S/.test(lines[i])) { items[items.length - 1].text += "\n" + lines[i].trim(); i++; }
+        else break;
+      }
+      out.push(mdBuildList(items));
+      continue;
+    }
+    // 段落：gather 到空行或块级元素为止
+    const buf = [line];
+    i++;
+    while (i < lines.length && lines[i].trim() && !mdIsBlockStart(lines[i])) { buf.push(lines[i]); i++; }
+    out.push(`<p>${buf.map(mdInline).join("<br>")}</p>`);
+  }
+  return out.join("");
+}
+// __MD_END__
 const MAX_BLOCK = 30000; // 单个代码/输出块最大渲染字符数
 function blockContent(text) {
   if (text.length <= MAX_BLOCK) return esc(text);
@@ -292,9 +493,16 @@ function blockContent(text) {
 }
 
 async function api(path, opts) {
+  opts = opts || {};
+  if (ACCESS_TOKEN) {
+    opts.headers = Object.assign({}, opts.headers, { "X-Auth-Token": ACCESS_TOKEN });
+  }
   const res = await fetch(path, opts);
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("访问令牌缺失或无效，请用 serve 打印的带 ?token= 的 URL 打开");
+    throw new Error(data.error || res.statusText);
+  }
   return data;
 }
 
@@ -304,23 +512,33 @@ async function loadDirs() {
   const sel = $("filter-cwd");
   const cur = sel.value;
   sel.innerHTML = '<option value="">全部工作目录</option>';
+  // 同一 cwd 可能出现在多个来源，合并计数
+  const byCwd = new Map();
   for (const d of data.dirs) {
+    if (!byCwd.has(d.cwd)) byCwd.set(d.cwd, 0);
+    byCwd.set(d.cwd, byCwd.get(d.cwd) + d.count);
+  }
+  for (const [cwd, count] of [...byCwd.entries()].sort((a, b) => b[1] - a[1])) {
     const opt = document.createElement("option");
-    opt.value = d.cwd;
-    opt.textContent = `${d.cwd} (${d.count})`;
+    opt.value = cwd;
+    opt.textContent = `${cwd} (${count})`;
     sel.appendChild(opt);
   }
   sel.value = cur;
-  $("stats").textContent = `${data.dirs.length} 个工作目录 · ${data.root}`;
+  $("stats-dirs").textContent = `工作目录：${byCwd.size} 个`;
+  $("stats-sessions").textContent =
+    `会话总数：${data.total_sessions.toLocaleString()} · 总 token：${data.total_tokens.toLocaleString()}`;
 }
 
 async function loadSessions() {
   const params = new URLSearchParams();
+  const source = $("filter-source").value;
   const cwd = $("filter-cwd").value;
   const since = $("filter-since").value;
   const until = $("filter-until").value;
   const q = $("filter-q").value.trim();
   const named = $("filter-named").checked;
+  if (source) params.set("source", source);
   if (cwd) params.set("cwd", cwd);
   if (since) params.set("since", since);
   if (until) params.set("until", until);
@@ -336,28 +554,32 @@ function renderTree() {
   tree.innerHTML = "";
   $("count").textContent = `${state.sessions.length} 个 session`;
 
-  // 按 cwd 分组
+  // 按 (来源, cwd) 分组
   const groups = new Map();
   for (const s of state.sessions) {
-    if (!groups.has(s.cwd)) groups.set(s.cwd, []);
-    groups.get(s.cwd).push(s);
+    const key = `${s.source}\u0000${s.cwd}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
   }
-  const latestOf = (cwd) =>
-    groups.get(cwd).reduce((mx, s) => ((s.updated || "") > mx ? s.updated || "" : mx), "");
-  const sortedCwds = [...groups.keys()].sort((a, b) => latestOf(b).localeCompare(latestOf(a)));
+  const latestOf = (key) =>
+    groups.get(key).reduce((mx, s) => ((s.updated || "") > mx ? s.updated || "" : mx), "");
+  const sortedKeys = [...groups.keys()].sort((a, b) => latestOf(b).localeCompare(latestOf(a)));
 
-  for (const cwd of sortedCwds) {
-    const items = groups.get(cwd);
+  for (const key of sortedKeys) {
+    const [source, cwd] = key.split("\u0000");
+    const items = groups.get(key);
     const group = document.createElement("div");
     group.className = "cwd-group";
-    const collapsed = state.collapsedCwds.has(cwd);
+    const collapsed = state.collapsedCwds.has(key);
 
     const header = document.createElement("div");
     header.className = "cwd-header" + (collapsed ? " collapsed" : "");
-    header.innerHTML = `<span class="arrow">▼</span><span class="cwd-path" title="${esc(cwd)}">${esc(cwd)}</span><span class="count">${items.length}</span>`;
+    header.innerHTML = `<span class="arrow">▼</span>` +
+      `<span class="src-badge src-${esc(source)}">${esc(SOURCE_LABELS[source] || source)}</span>` +
+      `<span class="cwd-path" title="${esc(cwd)}">${esc(cwd)}</span><span class="count">${items.length}</span>`;
     header.onclick = () => {
-      if (state.collapsedCwds.has(cwd)) state.collapsedCwds.delete(cwd);
-      else state.collapsedCwds.add(cwd);
+      if (state.collapsedCwds.has(key)) state.collapsedCwds.delete(key);
+      else state.collapsedCwds.add(key);
       renderTree();
     };
     group.appendChild(header);
@@ -432,6 +654,26 @@ async function deleteSession(s) {
   }
 }
 
+async function renameSession(s) {
+  const name = prompt("会话新名称（留空则清除名称）：", s.name || "");
+  if (name === null) return; // 取消
+  try {
+    await api("/api/rename", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rel: s.rel_path, name }),
+    });
+    await Promise.all([loadDirs(), loadSessions()]);
+    if (state.selectedRel === s.rel_path) {
+      // 刷新右侧详情（头部名称 / session_info 条目）
+      const el = [...document.querySelectorAll(".session-item")].find((x) => x.dataset.rel === s.rel_path);
+      await selectSession(s.rel_path, el);
+    }
+  } catch (e) {
+    alert("改名失败: " + e.message);
+  }
+}
+
 async function batchDelete() {
   if (!state.checked.size) return;
   if (!confirm(`确定删除选中的 ${state.checked.size} 个 session？（移入回收站）`)) return;
@@ -462,6 +704,7 @@ let sessionAbort = null;
 
 async function selectSession(rel, clickedEl) {
   if (state.selectMode) return;
+  const myRender = ++renderToken; // 点击即作废旧渲染（含分批渲染中途）
   state.selectedRel = rel;
   // 更新选中高亮
   document.querySelectorAll(".session-item").forEach(el => el.classList.remove("selected"));
@@ -480,7 +723,7 @@ async function selectSession(rel, clickedEl) {
     const data = await api("/api/session?rel=" + encodeURIComponent(rel), { signal: ctrl.signal });
     if (seq !== sessionReqSeq) return; // 已有更新的请求，丢弃过期响应
     renderHeader(data.meta);
-    renderEntries(data.entries);
+    await renderEntries(data.entries, myRender);
   } catch (e) {
     if (seq !== sessionReqSeq || e.name === "AbortError") return;
     $("entries").innerHTML = `<div id="loading" style="color:var(--red)">加载失败: ${esc(e.message)}</div>`;
@@ -489,7 +732,9 @@ async function selectSession(rel, clickedEl) {
 
 function renderHeader(m) {
   const title = m.name || m.first_user_text.replace(/\n/g, " ").slice(0, 80) || "(空会话)";
+  const srcBadge = `<span class="src-badge src-${esc(m.source)}">${esc(SOURCE_LABELS[m.source] || m.source)}</span>`;
   const parts = [
+    `${srcBadge}`,
     `<span>cwd: <b>${esc(m.cwd)}</b></span>`,
     `<span>创建: <b>${fmtTime(m.created)}</b></span>`,
     `<span>最后活动: <b>${fmtTime(m.updated)}</b></span>`,
@@ -506,104 +751,211 @@ function renderHeader(m) {
     <div class="meta-line" style="margin-top:4px"><span style="opacity:.7">id: ${esc(m.id)} · ${m.n_entries} entries · ${(m.size_bytes/1024).toFixed(0)} KB</span></div>
     <div class="actions">
       <button class="danger" id="btn-delete-current">🗑 删除此会话</button>
+      ${m.source === "pi" ? '<button id="btn-rename-current">✏️ 改名</button>' : ""}
     </div>`;
   $("btn-delete-current").onclick = () => deleteSession(m);
+  const renameBtn = $("btn-rename-current");
+  if (renameBtn) renameBtn.onclick = () => renameSession(m);
 }
 
-function renderEntries(entries) {
+// ---------- 复制：富文本 + markdown 原文 ----------
+// 当前渲染的 markdown 原文表（renderEntries 时重置）；渲染块用
+// data-md 属性存下标。选中复制时：text/html 给内联样式的富文本
+// （粘到富文本编辑器），text/plain 给 markdown 原文（粘到代码编辑器）。
+let mdSourceList = [];
+
+// 给复制出的 HTML 片段内联基础样式（外部编辑器拿不到页面 CSS，
+// 用中性色保证在深/浅背景下都可读）
+function inlineCopyStyles(root) {
+  const apply = (el, css) => {
+    const old = el.getAttribute("style");
+    el.setAttribute("style", old ? old + ";" + css : css);
+  };
+  for (const el of root.querySelectorAll("*")) {
+    switch (el.tagName) {
+      case "P": apply(el, "margin:0 0 8px"); break;
+      case "H1": case "H2": case "H3": case "H4": case "H5": case "H6":
+        apply(el, "font-weight:bold;margin:12px 0 6px"); break;
+      case "TABLE": apply(el, "border-collapse:collapse;margin:8px 0"); break;
+      case "TH": apply(el, "border:1px solid #999;padding:4px 10px;background:#f0f0f0;font-weight:bold"); break;
+      case "TD": apply(el, "border:1px solid #999;padding:4px 10px"); break;
+      case "PRE": apply(el, "font-family:ui-monospace,Consolas,monospace;background:#f6f8fa;border:1px solid #ddd;padding:8px 10px;overflow-x:auto"); break;
+      case "CODE":
+        if (el.parentElement && el.parentElement.tagName !== "PRE")
+          apply(el, "font-family:ui-monospace,Consolas,monospace;background:#f0f0f0;padding:1px 4px");
+        break;
+      case "BLOCKQUOTE": apply(el, "border-left:3px solid #ccc;margin:8px 0;padding:2px 12px;color:#555"); break;
+      case "UL": case "OL": apply(el, "margin:6px 0;padding-left:24px"); break;
+      case "HR": apply(el, "border:none;border-top:1px solid #ccc;margin:12px 0"); break;
+      case "DEL": apply(el, "text-decoration:line-through"); break;
+    }
+  }
+  return root;
+}
+
+document.addEventListener("copy", (ev) => {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !ev.clipboardData) return;
+  const range = sel.getRangeAt(0);
+  const blocks = [...document.querySelectorAll(".msg-body.md")].filter((el) => {
+    try { return range.intersectsNode(el); } catch { return false; }
+  });
+  if (!blocks.length) return; // 选区不在渲染内容里，保持默认复制
+  const htmlParts = blocks.map((el) => {
+    const clone = el.cloneNode(true);
+    clone.removeAttribute("data-md");
+    clone.removeAttribute("class");
+    return inlineCopyStyles(clone).innerHTML;
+  });
+  const plainParts = blocks.map((el) => {
+    const i = el.dataset.md;
+    return i != null && mdSourceList[+i] != null ? mdSourceList[+i] : el.textContent;
+  });
+  ev.clipboardData.setData("text/html", htmlParts.join("\n"));
+  ev.clipboardData.setData("text/plain", plainParts.join("\n\n"));
+  ev.preventDefault();
+});
+
+// 长会话分批渲染：每批之间让出主线程并更新进度，避免冻结 UI；
+// token 变化（用户点了别的会话/刷新）时中断旧渲染
+let renderToken = 0;
+async function renderEntries(entries, token = renderToken) {
   const box = $("entries");
   box.innerHTML = "";
-  for (const e of entries) {
-    const el = renderEntry(e);
-    if (el) box.appendChild(el);
+  mdSourceList = []; // 重置 markdown 原文表，供复制时使用
+  if (!entries.length) { box.innerHTML = '<div class="empty">（空会话）</div>'; return; }
+  const progress = document.createElement("div");
+  progress.id = "loading";
+  box.appendChild(progress);
+  const BATCH = 400;
+  for (let i = 0; i < entries.length; i += BATCH) {
+    if (token !== renderToken) return; // 已有更新的渲染请求
+    const frag = document.createDocumentFragment();
+    const end = Math.min(i + BATCH, entries.length);
+    for (let j = i; j < end; j++) {
+      const el = renderEntry(entries[j]);
+      if (el) frag.appendChild(el);
+    }
+    box.appendChild(frag);
+    if (end < entries.length) {
+      progress.textContent = `渲染中… ${end}/${entries.length}`;
+      box.appendChild(progress); // 进度行移到已渲染内容末尾
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    }
   }
-  if (!entries.length) box.innerHTML = '<div class="empty">（空会话）</div>';
+  progress.remove();
 }
+
 
 function entryHead(role, ts, extra = "") {
   return `<div class="msg-head"><span class="role-tag">${esc(role)}</span><span>${fmtTime(ts)}</span>${extra}</div>`;
 }
 
-function renderEntry(e) {
+function msgBodyHtml(text) {
+  // markdown 渲染块；原文存入 mdSourceList 供复制时使用
+  const idx = mdSourceList.push(text) - 1;
+  return `<div class="msg-body md" data-md="${idx}">${renderMarkdown(text)}</div>`;
+}
+
+function renderAssistantBlocks(content) {
+  const blocks = Array.isArray(content) ? content : [{ type: "text", text: String(content ?? "") }];
+  let inner = "";
+  for (const b of blocks) {
+    if (b.type === "thinking") {
+      inner += `<details class="block thinking"><summary>思考过程（${(b.thinking || "").length} 字符）</summary><div class="block-content">${blockContent(b.thinking || "")}</div></details>`;
+    } else if (b.type === "text") {
+      if (b.text && b.text.trim()) inner += msgBodyHtml(b.text);
+    } else if (b.type === "toolCall") {
+      const argsStr = JSON.stringify(b.arguments ?? {}, null, 2);
+      const argPreview = argsStr.replace(/\s+/g, " ").slice(0, 80);
+      inner += `<details class="block toolcall"><summary>🔧 工具调用: <b>${esc(b.name)}</b> — ${esc(argPreview)}${argsStr.length > 80 ? "…" : ""}</summary><div class="block-content">${blockContent(argsStr)}</div></details>`;
+    } else if (b.type === "image") {
+      inner += `<div class="msg-body" style="color:var(--text-dim)">[图片]</div>`;
+    }
+  }
+  return inner;
+}
+
+function renderMessageEntry(e) {
   const div = document.createElement("div");
   div.className = "entry";
   const ts = e.timestamp;
+  const msg = e.message || {};
+  const role = msg.role;
+  if (role === "user") {
+    div.innerHTML = `<div class="msg user">${entryHead("user", ts)}${msgBodyHtml(extractText(msg.content))}</div>`;
+  } else if (role === "assistant") {
+    const inner = renderAssistantBlocks(msg.content);
+    const model = msg.model ? ` · ${esc(msg.model)}` : "";
+    const usage = msg.usage || {};
+    const usageStr = usage.totalTokens ? ` · ${fmtTokens(usage.totalTokens)} tok` : "";
+    div.innerHTML = `<div class="msg assistant">${entryHead("assistant", ts, `<span>${model}${usageStr}</span>`)}${inner || '<span style="color:var(--text-dim)">(空)</span>'}</div>`;
+  } else if (role === "toolResult") {
+    const out = extractText(msg.content);
+    const errCls = msg.isError ? " is-error" : "";
+    div.innerHTML = `<div class="msg tool-result${errCls}">${entryHead(msg.isError ? "toolResult ✗" : "toolResult", ts, `<span>${esc(msg.toolName || "")}</span>`)}
+      <details class="block" ${out.length < 500 ? "open" : ""}><summary>${out.length < 500 ? "输出" : "展开输出"}（${out.length} 字符）</summary><div class="block-content">${blockContent(out)}</div></details></div>`;
+  } else if (role === "system") {
+    const text = typeof msg.content === "string" ? msg.content : extractText(msg.content);
+    const sections = msg.sections ? Object.keys(msg.sections).join(", ") : "";
+    div.innerHTML = `<details class="block system-msg"><summary>system 消息${sections ? "（sections: " + esc(sections) + "）" : ""} · ${fmtTime(ts)}</summary><div class="block-content">${blockContent(text || JSON.stringify(msg.sections || {}, null, 2))}</div></details>`;
+  } else {
+    div.innerHTML = `<div class="msg custom-msg">${entryHead(esc(role), ts)}<div class="msg-body">${esc(extractText(msg.content))}</div></div>`;
+  }
+  return div;
+}
 
+// 徽章型 entry：tag + 时间 + 简短内容
+function renderBadgeEntry(e, tag, cls, detail) {
+  const div = document.createElement("div");
+  div.className = "entry";
+  div.innerHTML = `<div class="badge-entry${cls ? " " + cls : ""}"><span class="tag">${esc(tag)}</span><span>${fmtTime(e.timestamp)}</span>${detail ? " · " + detail : ""}</div>`;
+  return div;
+}
+
+function renderEntry(e) {
   switch (e.type) {
-    case "message": {
-      const msg = e.message || {};
-      const role = msg.role;
-      if (role === "user") {
-        div.innerHTML = `<div class="msg user">${entryHead("user", ts)}<div class="msg-body">${renderMarkdown(extractText(msg.content))}</div></div>`;
-      } else if (role === "assistant") {
-        let inner = "";
-        const content = msg.content;
-        const blocks = Array.isArray(content) ? content : [{ type: "text", text: String(content ?? "") }];
-        for (const b of blocks) {
-          if (b.type === "thinking") {
-            inner += `<details class="block thinking"><summary>思考过程（${(b.thinking || "").length} 字符）</summary><div class="block-content">${blockContent(b.thinking || "")}</div></details>`;
-          } else if (b.type === "text") {
-            if (b.text && b.text.trim()) inner += `<div class="msg-body">${renderMarkdown(b.text)}</div>`;
-          } else if (b.type === "toolCall") {
-            const argsStr = JSON.stringify(b.arguments ?? {}, null, 2);
-            const argPreview = argsStr.replace(/\s+/g, " ").slice(0, 80);
-            inner += `<details class="block toolcall"><summary>🔧 工具调用: <b>${esc(b.name)}</b> — ${esc(argPreview)}${argsStr.length > 80 ? "…" : ""}</summary><div class="block-content">${blockContent(argsStr)}</div></details>`;
-          } else if (b.type === "image") {
-            inner += `<div class="msg-body" style="color:var(--text-dim)">[图片]</div>`;
-          }
-        }
-        const model = msg.model ? ` · ${esc(msg.model)}` : "";
-        const usage = msg.usage || {};
-        const usageStr = usage.totalTokens ? ` · ${fmtTokens(usage.totalTokens)} tok` : "";
-        div.innerHTML = `<div class="msg assistant">${entryHead("assistant", ts, `<span>${model}${usageStr}</span>`)}${inner || '<span style="color:var(--text-dim)">(空)</span>'}</div>`;
-      } else if (role === "toolResult") {
-        const out = extractText(msg.content);
-        const errCls = msg.isError ? " is-error" : "";
-        div.innerHTML = `<div class="msg tool-result${errCls}">${entryHead(msg.isError ? "toolResult ✗" : "toolResult", ts, `<span>${esc(msg.toolName || "")}</span>`)}
-          <details class="block" ${out.length < 500 ? "open" : ""}><summary>${out.length < 500 ? "输出" : "展开输出"}（${out.length} 字符）</summary><div class="block-content">${blockContent(out)}</div></details></div>`;
-      } else if (role === "system") {
-        const text = typeof msg.content === "string" ? msg.content : extractText(msg.content);
-        const sections = msg.sections ? Object.keys(msg.sections).join(", ") : "";
-        div.innerHTML = `<details class="block system-msg"><summary>system 消息${sections ? "（sections: " + esc(sections) + "）" : ""} · ${fmtTime(ts)}</summary><div class="block-content">${blockContent(text || JSON.stringify(msg.sections || {}, null, 2))}</div></details>`;
+    case "message":
+      return renderMessageEntry(e);
+    case "compaction": {
+      const div = document.createElement("div");
+      div.className = "entry";
+      div.innerHTML = `<div class="summary-card"><div class="msg-head">⚡ Compaction（压缩了 ${esc(e.tokensBefore) || "?"} tokens 的历史） · ${fmtTime(e.timestamp)}</div>
+        <details class="block" style="border-color:#4a3d22"><summary>展开摘要</summary><div class="block-content">${blockContent(e.summary || "")}</div></details></div>`;
+      return div;
+    }
+    case "custom_message": {
+      // agy 的 GENERIC 等多为工具输出/状态：长文本折叠展示，
+      // 与 pi toolResult 的规则一致（<500 字符展开），避免页面膨胀
+      const text = extractText(e.content);
+      const div = document.createElement("div");
+      div.className = "entry";
+      const head = entryHead("扩展消息 " + esc(e.customType || ""), e.timestamp);
+      if (text.length > 500) {
+        const preview = text.replace(/\s+/, " ").slice(0, 60);
+        div.innerHTML = `<div class="msg custom-msg">${head}
+          <details class="block"><summary>展开（${esc(preview)}${text.length > 60 ? "…" : ""} · ${text.length} 字符）</summary><div class="block-content">${blockContent(text)}</div></details></div>`;
       } else {
-        div.innerHTML = `<div class="msg custom-msg">${entryHead(esc(role), ts)}<div class="msg-body">${esc(extractText(msg.content))}</div></div>`;
+        div.innerHTML = `<div class="msg custom-msg">${head}<div class="msg-body">${esc(text)}</div></div>`;
       }
       return div;
     }
-    case "compaction": {
-      const summary = e.summary || "";
-      div.className = "entry";
-      div.innerHTML = `<div class="summary-card"><div class="msg-head">⚡ Compaction（压缩了 ${e.tokensBefore || "?"} tokens 的历史） · ${fmtTime(ts)}</div>
-        <details class="block" style="border-color:#4a3d22"><summary>展开摘要</summary><div class="block-content">${blockContent(summary)}</div></details></div>`;
-      return div;
-    }
-    case "branch_summary": {
-      div.innerHTML = `<div class="badge-entry branch"><span class="tag">branch_summary</span><span>${fmtTime(ts)}</span> · ${esc((e.summary || "").slice(0, 100))}</div>`;
-      return div;
-    }
-    case "model_change":
-      div.innerHTML = `<div class="badge-entry model"><span class="tag">model</span><span>${fmtTime(ts)}</span> → ${esc(e.provider)}/${esc(e.modelId)}</div>`;
-      return div;
-    case "thinking_level_change":
-      div.innerHTML = `<div class="badge-entry"><span class="tag">thinking</span><span>${fmtTime(ts)}</span> → ${esc(e.thinkingLevel)}</div>`;
-      return div;
-    case "session_info":
-      div.innerHTML = `<div class="badge-entry"><span class="tag">name</span><span>${fmtTime(ts)}</span> → ${esc(e.name)}</div>`;
-      return div;
-    case "label":
-      div.innerHTML = `<div class="badge-entry"><span class="tag">label</span><span>${fmtTime(ts)}</span> → ${esc(e.label)} @ ${esc((e.targetId || "").slice(0, 8))}</div>`;
-      return div;
-    case "custom_message":
-      div.innerHTML = `<div class="msg custom-msg">${entryHead("扩展消息 " + esc(e.customType || ""), ts)}<div class="msg-body">${esc(extractText(e.content))}</div></div>`;
-      return div;
-    case "custom":
-      div.innerHTML = `<div class="badge-entry"><span class="tag">custom</span><span>${fmtTime(ts)}</span> ${esc(e.customType || "")}</div>`;
-      return div;
     case "usage":
       return null; // 统计信息已在头部汇总，跳过
+    case "branch_summary":
+      return renderBadgeEntry(e, "branch_summary", "branch", esc((e.summary || "").slice(0, 100)));
+    case "model_change":
+      return renderBadgeEntry(e, "model", "model", `→ ${esc(e.provider)}/${esc(e.modelId)}`);
+    case "thinking_level_change":
+      return renderBadgeEntry(e, "thinking", "", `→ ${esc(e.thinkingLevel)}`);
+    case "session_info":
+      return renderBadgeEntry(e, "name", "", `→ ${esc(e.name)}`);
+    case "label":
+      return renderBadgeEntry(e, "label", "", `→ ${esc(e.label)} @ ${esc((e.targetId || "").slice(0, 8))}`);
+    case "custom":
+      return renderBadgeEntry(e, "custom", "", esc(e.customType || ""));
     default:
-      div.innerHTML = `<div class="badge-entry"><span class="tag">${esc(e.type)}</span><span>${fmtTime(ts)}</span></div>`;
-      return div;
+      return renderBadgeEntry(e, e.type, "", "");
   }
 }
 
@@ -613,6 +965,7 @@ $("filter-q").addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(loadSessions, 300);
 });
+$("filter-source").addEventListener("change", loadSessions);
 $("filter-cwd").addEventListener("change", loadSessions);
 $("filter-since").addEventListener("change", loadSessions);
 $("filter-until").addEventListener("change", loadSessions);
@@ -634,15 +987,47 @@ $("btn-cancel-select").onclick = () => {
 };
 $("btn-batch-delete").onclick = batchDelete;
 
-// 初始加载
+// 初始加载（dirs 与 sessions 并行，服务端扫描也随之并发）
 (async () => {
   try {
-    await loadDirs();
-    await loadSessions();
+    await Promise.all([loadDirs(), loadSessions()]);
   } catch (e) {
     $("stats").textContent = "加载失败: " + e.message;
   }
 })();
+
+// ---------- ?perf=1 性能测量面板 ----------
+// 诊断滚动卡顿用：rAF 帧率（主线程响应度）+ longtask 统计，
+// 右下角悬浮显示，不影响页面操作
+if (new URLSearchParams(location.search).has("perf")) {
+  const panel = document.createElement("div");
+  panel.style.cssText =
+    "position:fixed;right:10px;bottom:10px;z-index:999;background:rgba(0,0,0,.85);" +
+    "color:#4f4;font:12px/1.5 ui-monospace,Consolas,monospace;padding:8px 12px;" +
+    "border-radius:6px;pointer-events:none;white-space:pre";
+  document.body.appendChild(panel);
+  let frames = 0, winStart = performance.now(), longTasks = 0, longMs = 0;
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) { longTasks++; longMs += e.duration; }
+    }).observe({ entryTypes: ["longtask"] });
+  } catch {}
+  const tick = (now) => {
+    frames++;
+    const elapsed = now - winStart;
+    if (elapsed >= 1000) {
+      const fps = (frames * 1000) / elapsed;
+      panel.textContent =
+        `FPS: ${fps.toFixed(0)}  (帧均 ${(elapsed / frames).toFixed(1)}ms)\n` +
+        `longtask: ${longTasks} 次 / ${longMs.toFixed(0)}ms\n` +
+        `运行 ${(elapsed / 1000).toFixed(0)}s`;
+      frames = 0;
+      winStart = now;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 </script>
 </body>
 </html>
