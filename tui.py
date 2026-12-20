@@ -735,9 +735,12 @@ class Tui:
         return True
 
     def _entry_first_line_of(self, eidx: int, lines: list) -> int:
-        """返回 entry eidx 的首行行号（在给定行映射中查找）。"""
-        for i, (eidx_, _) in enumerate(lines):
-            if eidx_ == eidx:
+        """返回 entry eidx 的首行行号（在给定行映射中查找）。
+
+        行映射元素为 (entry_index, 文本, 角色) 三元组，只取首元素。
+        """
+        for i, item in enumerate(lines):
+            if item[0] == eidx:
                 return i
         return 0
 
