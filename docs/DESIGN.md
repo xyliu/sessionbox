@@ -45,7 +45,8 @@ opencode/hermes 的会话在共享 SQLite 内，按只读原则拒绝删除。
 │  │    GET  /api/session     → 单个会话 meta + entries       │
 │  │    POST /api/delete      → 删除（默认回收站）            │
 │  │    POST /api/rename      → 改名（pi：追加 session_info） │
-│  └─ CLI 子命令 serve/list/show/delete/rename/dirs          │
+│  ├─ CLI 子命令 serve/list/show/delete/rename/dirs/agentview │
+│  └─ tui.py（agentview：curses 终端 TUI，对标 agy agentview）│
 └──────────────────────────┬──────────────────────────────────┘
                            │
 ┌──────────────────────────▼──────────────────────────────────┐
@@ -71,8 +72,9 @@ opencode/hermes 的会话在共享 SQLite 内，按只读原则拒绝删除。
 
 ```
 sessionbox/
-├── sbox.py           # CLI 入口 + HTTP 服务器（~570 行）
+├── sbox.py           # CLI 入口 + HTTP 服务器（~590 行）
 ├── sessions_lib.py   # 数据层（~1900 行）：MultiStore / 各 store / protobuf 工具
+├── tui.py            # 终端 TUI（agentview，~430 行，curses）
 ├── web/index.html    # GUI 前端（~1030 行，HTML+CSS+JS 单文件）
 ├── dev/duipai.py     # 对拍验证脚本（重建假数据 + 新旧行为对比，§10.1）
 ├── assets/gui.png    # GUI 界面截图
@@ -465,6 +467,7 @@ show   <session> <dir-opts>
 delete <session> [--permanent --yes] <dir-opts>
 rename <session> <name> <dir-opts>
 dirs   <dir-opts>
+agentview <dir-opts>          # 交互式终端 TUI（需 TTY）
 
 dir-opts = --session-dir --gemini-dir --claude-dir --codex-dir
            --opencode-dir --hermes-dir
@@ -477,6 +480,66 @@ show 的内容摘要循环只识别 pi 风格 entry 类型；归一化后的 mes
 CLI 各子命令对 store 调用的错误出口统一走 `_store_call()`（KeyError/ValueError
 → 打印错误并退出）；delete 用 `MultiStore.get_meta()` 只解析元数据做确认，
 不加载会话正文。
+
+### 6.5 终端 TUI（tui.py，agentview 子命令）
+
+对标 antigravity CLI 的 `agy agentview`：在终端里交互式浏览/过滤/查看/
+管理多 agent 会话，无需浏览器。与 Web GUI 共享同一数据层
+（`MultiStore.query` / `get_session` / `delete_session` / `rename_session`），
+entry 渲染复用归一化后的 pi 风格结构。**零第三方依赖**：只用 Python
+标准库 `curses`。
+
+结构：
+```
+tui.py
+└── Tui 类
+    ├─ run()                    # curses.wrapper 入口
+    ├─ _main_loop(stdscr)       # 主循环：draw → getch → handle_key
+    ├─ _reload()                # 按当前过滤器重查 MultiStore.query
+    ├─ 列表视图 _draw_list / _draw_list_row
+    ├─ 详情视图 _draw_detail / _build_line_map / _line_entry_at /
+    │           _ensure_line_visible / _entry_lines / _entry_lines_full / _wrap
+    ├─ _draw_statusbar          # 底部状态栏（快捷键提示 / 输入 / 确认）
+    └─ 按键处理 _handle_list_key / _handle_detail_key /
+              _handle_input_key（搜索/改名）/ _handle_confirm_key（删除确认）
+```
+
+设计要点：
+- **两个视图**：list（分组会话列表 + 过滤器）与 detail（会话内容浏览）。
+  `Esc` 在 detail 返回列表，在 list 退出。
+- **详情视图：行级光标 + 行级滚动**。这是本次升级的核心——展开一个长
+  entry（如大段 toolResult / bash 输出）后，内容超出一屏时，j/k 可以
+  **逐行**浏览其内部内容并自动翻屏，而不是只能跳到下一个 entry。
+  实现：`_build_line_map()` 把每个 entry 按展开/折叠状态渲染为显示行
+  数组 `[(entry_index, 文本), ...]`（展开的占多行、折叠的占 1 行，带缓存，
+  宽度/展开态/entries 变化时重建）；`line_cursor` 是高亮**行号**（不是
+  entry 下标），j/k/PgUp/PgDn/Home/End 都在行级移动；`_ensure_line_visible()`
+  保证高亮行落在可视区 `[entry_scroll, entry_scroll+visible)` 并推进滚动。
+  展开/折叠/删除/改名作用于 `line_cursor` 所在 entry（`_line_entry_at` 反查）；
+  展开/折叠后强制重建行映射并把光标定位到该 entry 首行，避免错位。
+  进度条显示高亮行所在 entry 序号 / 总 entry 数。
+- **entry 渲染**：复用 `_format_entry` 的思路但适配终端——折叠态单行摘要
+  （assistant 显示 text 摘要 + tool 标记，toolResult 显示工具名 + 内容预览），
+  展开态（Enter/空格）多行完整内容（text/thinking/toolCall 参数/toolResult
+  全文），用 `_wrap` 按终端宽度折行。pi 特有类型（compaction/branch_summary/
+  model_change/session_info/label/usage/thinking_level_change/context_edit/
+  custom/custom_message）都有对应渲染分支。
+  注意：`_safe()` 必须保留 `\n`/`\t`（只替换其它控制符），否则 `_wrap`
+  无法按换行分行，多行内容会挤成一行。
+- **过滤器**：`/` 全文搜索、`s` 循环来源过滤（全部→pi→agy-cli→…→全部）、
+  `c` cwd 前缀、`n` 仅命名、`S` 切换排序、`g` 清除全部。过滤状态存在 Tui
+  实例字段，`_reload()` 调 `MultiStore.query` 重查。
+- **删除/改名**：与 CLI 语义一致——删除默认移入回收站（确认弹窗只接受
+  明确的 y/p/n/Esc，**Enter 不触发删除**防误按），改名仅 pi（追加
+  session_info）。操作后 `_reload()` 刷新列表。
+- **TTY 检测**：`cmd_agentview` 检查 `stdin/stdout.isatty()`，非交互环境
+  （管道/重定向）提示改用非交互子命令，避免 curses 在伪终端下异常。
+- **EOF 兜底**：`getch()` 返回 -1（stdin EOF）时退出主循环，`endwin()`
+  包 try/except 防 `curses.error`。
+- **颜色**：`curses.has_colors()` 不可用时降级为单色（粗体/反色区分选中）。
+
+与 GUI 的关系：TUI 是 GUI 的终端补充，不替代。两者共享数据层与归一化
+规则，渲染各自独立（GUI 用 HTML/markdown，TUI 用 curses 纯文本）。
 
 ## 7. 设计决策记录（为什么这样做）
 
@@ -610,6 +673,30 @@ python3 sbox.py list --source agy-cli
 python3 sbox.py dirs
 python3 sbox.py show <agy-id前缀>
 ```
+
+### 10.6 TUI 冒烟（agentview）
+
+TUI 需要真实 TTY，用 `script` 模拟终端驱动按键验证渲染与交互：
+
+```bash
+# 基本启动 + 退出（q）
+timeout 5 script -qec "python3 sbox.py agentview" /dev/null <<< $'q'
+
+# 导航 + 进入详情 + 返回 + 退出
+timeout 5 script -qec "python3 sbox.py agentview" /dev/null <<< $'jj\n\n\x1bq'
+
+# 搜索 / 来源过滤 / 删除确认（n 取消，不真删）
+timeout 5 script -qec "python3 sbox.py agentview" /dev/null <<< $'/refactor\nq'
+```
+
+要点：
+- 非 TTY（管道/重定向）下 `cmd_agentview` 应报错退出，不进入 curses。
+- 删除确认按 `n` 取消，绝不拿真实会话试删；要测删除用假数据目录
+  （`--session-dir /tmp/... --gemini-dir /tmp/...`）。
+- `script` 模拟下 stdin 提前 EOF 会导致 `getch()` 返回 -1，主循环应
+  安全退出（已处理），`endwin()` 包 try/except 防报错。
+- 渲染验证：列表行含来源/时间/统计/名称，详情视图含 entry 摘要，
+  状态栏含快捷键提示，计数（如 1/496）正确。
 
 ## 11. 扩展指南：接入新数据源
 

@@ -387,6 +387,17 @@ def cmd_dirs(args):
         print(f"{d['count']:>4} 个  [{src:8}] 最近 {_fmt_time(d['latest'])}  {size_mb:7.1f} MB  {d['cwd']}")
 
 
+def cmd_agentview(args):
+    """交互式终端 TUI（对标 agy agentview）：浏览/过滤/查看/管理多 agent 会话。"""
+    from tui import run_agentview
+    store = _make_store(args)
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        print("错误: agentview 需要交互式终端（TTY）。请用非交互子命令（list/show/...）。",
+              file=sys.stderr)
+        sys.exit(1)
+    run_agentview(store)
+
+
 # ---------------------------------------------------------------- HTTP 服务
 
 def make_handler(store, web_dir: Path, token: str | None = None):
@@ -562,6 +573,10 @@ def main():
     p = sub.add_parser("dirs", help="按工作目录汇总")
     _add_dir_opts(p)
     p.set_defaults(func=cmd_dirs)
+
+    p = sub.add_parser("agentview", help="交互式终端 TUI（对标 agy agentview）：浏览/过滤/查看/管理会话")
+    _add_dir_opts(p)
+    p.set_defaults(func=cmd_agentview)
 
     args = parser.parse_args()
     args.func(args)

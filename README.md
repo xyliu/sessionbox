@@ -120,7 +120,61 @@ python3 sbox.py delete 01a282a3 --permanent --yes     # 永久删除
 
 # 给会话改名（仅 pi；追加 session_info entry，与 pi 的 /name 同构）
 python3 sbox.py rename 01a282a3 "新名称"              # 空字符串清除名称
+
+# 交互式终端 TUI（对标 agy agentview）：浏览/过滤/查看/管理会话
+python3 sbox.py agentview
 ```
+
+## 终端 TUI（agentview）
+
+`sbox agentview` 是一个**交互式终端界面**，对标 antigravity CLI 的
+`agy agentview`——在终端里直接浏览、过滤、查看、管理多 agent 会话，
+无需打开浏览器。与 Web GUI 共享同一数据层，零第三方依赖（只用 Python
+标准库 curses）。
+
+```
+┌ SessionBox · agentview ──────────────────────────────────────┐
+│ ID        来源       最后活动                消息    工具    tokens  名称 / 预览 │
+│ 01a29199  pi       2026-12-20 04:07    47    24    725223  我今天发现 …  │
+│ 369765d1  agy-cli  2026-12-19 07:24     0     0         0                      │
+│ …                                                            │
+│ 1/496                                                          │
+│ j/k 移动 · Enter 打开 · / 搜索 · s 来源 · d 删除 · r 改名 · q 退出 │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**两个视图**：
+- **列表视图**：按（来源, cwd）分组的会话列表，显示来源、ID、最后活动、
+  消息/工具/tokens 统计、名称或首条消息预览；活动会话带 ● 标记。
+- **详情视图**：选中会话后进入，浏览归一化后的 entry（用户/助手/
+  工具调用/工具结果/thinking/compaction/model_change 等）。**行级光标 +
+  行级滚动**：展开一个长 entry（如大段工具输出）后内容超出一屏时，
+  `j`/`k` 可逐行浏览其内部内容并自动翻屏；Enter/空格 展开/折叠当前
+  entry，Esc 返回列表。
+
+**按键**：
+
+| 键 | 列表视图 | 详情视图 |
+|---|---|---|
+| `j` / `↓` / `k` / `↑` | 移动选中 | 逐行移动（展开的长 entry 内可逐行浏览） |
+| `Enter` | 打开会话 | 展开/折叠当前 entry |
+| `空格` | — | 展开/折叠当前 entry |
+| `PgUp` / `PgDn` | 翻页 | 按行翻页 |
+| `Home` / `End` | 首/末条 | 首/末行 |
+| `/` | 全文搜索（跨来源） | — |
+| `s` | 循环来源过滤（全部→pi→agy-cli→…） | — |
+| `c` | 按 cwd 前缀过滤 | — |
+| `n` | 切换“仅命名” | — |
+| `S` | 切换排序方式 | — |
+| `g` | 清除所有过滤 | — |
+| `d` | 删除（确认移入回收站 / `p` 永久） | 删除当前会话 |
+| `r` | 改名（仅 pi） | 改名当前会话 |
+| `Esc` | 退出 | 返回列表 |
+| `q` | 退出 | 退出 |
+
+> 需要交互式终端（TTY）。在管道/重定向下会提示改用 `list`/`show` 等非交互
+> 子命令。删除默认移入回收站（与 CLI `delete` 一致），确认弹窗按 `y` 删除、
+> `p` 永久删除、`n` 取消。
 
 `--source` 取值：`pi` / `agy-cli` / `agy-ide` / `claude` / `codex` /
 `opencode` / `hermes`。
@@ -133,6 +187,7 @@ sessionbox/
 ├── sessions_lib.py   # 数据层：MultiStore 统一门面 + 各来源 store
 │                     #   （PiStore / AgYStore / ClaudeCodeStore / CodexStore /
 │                     #     OpenCodeStore / HermesStore）
+├── tui.py            # 终端 TUI（agentview 子命令，curses 实现）
 ├── web/
 │   └── index.html    # GUI 前端（单文件，无外部依赖）
 ├── docs/
