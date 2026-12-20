@@ -536,7 +536,17 @@ tui.py
   （管道/重定向）提示改用非交互子命令，避免 curses 在伪终端下异常。
 - **EOF 兜底**：`getch()` 返回 -1（stdin EOF）时退出主循环，`endwin()`
   包 try/except 防 `curses.error`。
-- **颜色**：`curses.has_colors()` 不可用时降级为单色（粗体/反色区分选中）。
+- **颜色（对标 agy agentview 的友善配色）**：语义化颜色体系——前景色区分
+  语义，背景仅用于状态栏，避免刺眼。来源徽章各用专属前景色（pi 蓝 /
+  agy-cli 黄 / agy-ide 品红 / claude 绿 / codex 青 / opencode 红 / hermes 白），
+  一眼区分来源；详情视图按角色着色（user 亮青 / assistant 绿 / toolResult
+  黄 / thinking 品红 / 系统事件暗灰）；统计数字/cwd/表头用暗灰降级不抢戏；
+  命名会话用亮色、预览用暗灰；活动会话绿点 ●。选中行用**亮青前景 +
+  下划线 + 粗体**（柔和高亮，不改变背景色，避免青底黑字刺眼）。列表行
+  用 `_addspans` 分段着色（ID/来源/时间/统计/名称各自独立颜色）。实现：
+  `_init_colors` 定义语义颜色对（PAIR_* 常量），`_pair(num, bold, dim,
+  underline)` 构造属性，`_sel_attr()` 统一选中行样式。`curses.has_colors()`
+  不可用时 `_pair` 降级为粗体/暗体/下划线组合（单色终端仍可用）。
 
 与 GUI 的关系：TUI 是 GUI 的终端补充，不替代。两者共享数据层与归一化
 规则，渲染各自独立（GUI 用 HTML/markdown，TUI 用 curses 纯文本）。

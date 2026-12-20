@@ -176,6 +176,12 @@ python3 sbox.py agentview
 > 子命令。删除默认移入回收站（与 CLI `delete` 一致），确认弹窗按 `y` 删除、
 > `p` 永久删除、`n` 取消。
 
+**配色**（对标 agy agentview 的友善风格）：语义化颜色——来源徽章各用专属
+色（pi 蓝 / agy-cli 黄 / claude 绿 / codex 青 / opencode 红 / …），详情视图
+按角色着色（user 亮青 / assistant 绿 / 工具结果黄 / 系统事件暗灰），统计
+数字与 cwd 用暗灰不抢戏，选中行用亮青前景 + 下划线柔和高亮。单色终端
+自动降级为粗体/暗体/下划线。
+
 `--source` 取值：`pi` / `agy-cli` / `agy-ide` / `claude` / `codex` /
 `opencode` / `hermes`。
 
